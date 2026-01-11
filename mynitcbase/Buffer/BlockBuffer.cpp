@@ -14,16 +14,18 @@ RecBuffer::RecBuffer(int blockNum) : BlockBuffer::BlockBuffer(blockNum) {}
 
 // load the block header into the argument pointer
 int BlockBuffer::getHeader(struct HeadInfo *head) {
-  unsigned char buffer[BLOCK_SIZE];
+  unsigned char *bufferPtr;
+  int ret = loadBlockAndGetBufferPtr(&bufferPtr);
+  if (ret != SUCCESS) {
+	 return ret;   // return any errors that might have occured in the process
+	  	      }
 
-  // read the block at this.blockNum into the buffer
-  Disk::readBlock(buffer,this->blockNum);
   // populate the numEntries, numAttrs and numSlots fields in *head
-  memcpy(&head->numSlots, buffer + 24, 4);
-  memcpy(&head->numEntries,buffer +16 /* fill this */, 4);
-  memcpy(&head->numAttrs, buffer +20 /* fill this */, 4);
-  memcpy(&head->rblock,buffer+12 /* fill this */, 4);
-  memcpy(&head->lblock,buffer+8 /* fill this */, 4);
+  memcpy(&head->numSlots, bufferPtr + 24, 4);
+  memcpy(&head->numEntries,bufferPtr +16 /* fill this */, 4);
+  memcpy(&head->numAttrs, bufferPtr +20 /* fill this */, 4);
+  memcpy(&head->rblock,bufferPtr+12 /* fill this */, 4);
+  memcpy(&head->lblock,bufferPtr+8 /* fill this */, 4);
 
   return SUCCESS;
 }
@@ -38,9 +40,12 @@ int RecBuffer::getRecord(union Attribute *rec, int slotNum) {
   int attrCount = head.numAttrs;
   int slotCount = head.numSlots;
 
-  // read the block at this.blockNum into a buffer
-  unsigned char buffer[BLOCK_SIZE];
-  Disk::readBlock(buffer,this->blockNum);
+  unsigned char *bufferPtr;
+  int ret = loadBlockAndGetBufferPtr(&bufferPtr);
+  if (ret != SUCCESS) {
+	 return ret;   // return any errors that might have occured in the process
+	  	      }
+
 	
 
   /* record at slotNum will be at offset HEADER_SIZE + slotMapSize + (recordSize * slotNum)
@@ -48,37 +53,31 @@ int RecBuffer::getRecord(union Attribute *rec, int slotNum) {
      - slotMap will be of size slotCount
   */
   int recordSize = attrCount * ATTR_SIZE;
-  unsigned char *slotPointer =buffer+HEADER_SIZE+slotCount+(recordSize*slotNum); /* calculate buffer + offset */;
+  unsigned char *slotPointer =bufferPtr+HEADER_SIZE+slotCount+(recordSize*slotNum); /* calculate buffer + offset */;
 
   // load the record into the rec data structure
   memcpy(rec, slotPointer, recordSize);
 
   return SUCCESS;
 }
-int RecBuffer::setRecord(union Attribute *rec, int slotNum) {
-  struct HeadInfo head;
 
-  // get the header using this.getHeader() function
-  this->getHeader(&head);
+int BlockBuffer::loadBlockAndGetBufferPtr(unsigned char **buffPtr) {
+  // check whether the block is already present in the buffer using StaticBuffer.getBufferNum()
+  int bufferNum = StaticBuffer::getBufferNum(this->blockNum);
 
-  int attrCount = head.numAttrs;
-  int slotCount = head.numSlots;
+  if (bufferNum == E_BLOCKNOTINBUFFER) {
+    bufferNum = StaticBuffer::getFreeBuffer(this->blockNum);
 
-  // read the block at this.blockNum into a buffer
-  unsigned char buffer[BLOCK_SIZE];
-  Disk::readBlock(buffer,this->blockNum);
-	
+    if (bufferNum == E_OUTOFBOUND) {
+      return E_OUTOFBOUND;
+    }
 
-  /* record at slotNum will be at offset HEADER_SIZE + slotMapSize + (recordSize * slotNum)
-     - each record will have size attrCount * ATTR_SIZE
-     - slotMap will be of size slotCount
-  */
-  int recordSize = attrCount * ATTR_SIZE;
-  unsigned char *slotPointer =buffer+HEADER_SIZE+slotCount+(recordSize*slotNum); /* calculate buffer + offset */;
+    Disk::readBlock(StaticBuffer::blocks[bufferNum], this->blockNum);
+  }
 
-  // load the record into the rec data structure
-  memcpy(slotPointer,rec, recordSize);
-  Disk::writeBlock(buffer, this->blockNum);
+  // store the pointer to this buffer (blocks[bufferNum]) in *buffPtr
+  *buffPtr = StaticBuffer::blocks[bufferNum];
 
   return SUCCESS;
-}
+									}
+
