@@ -47,7 +47,23 @@ OpenRelTable::OpenRelTable() {
   RelCacheTable::relCache[ATTRCAT_RELID] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry));
   *(RelCacheTable::relCache[ATTRCAT_RELID]) = attrRelCacheEntry;
 
+//Exercise Q1 stage 3 set up Student relation by loading from disk
+RecBuffer relCatBlock2(RELCAT_BLOCK);
+Attribute relCatRecord2[RELCAT_NO_ATTRS];
+struct RelCacheEntry studentRelCacheEntry;
+for (int i = 0; i < SLOTMAP_SIZE_RELCAT_ATTRCAT; i++) {
+    relCatBlock2.getRecord(relCatRecord2, i);
+    if (strcmp(relCatRecord2[RELCAT_REL_NAME_INDEX].sVal, "Students") == 0) {
+   
+        studentRelCacheEntry.recId.slot = i;
+        break;
+    }
+}
 
+RelCacheTable::recordToRelCatEntry(relCatRecord2,&studentRelCacheEntry.relCatEntry);
+studentRelCacheEntry.recId.block= RELCAT_BLOCK;
+RelCacheTable::relCache[2] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry));
+*(RelCacheTable::relCache[2]) = studentRelCacheEntry;
 
   /************ Setting up Attribute cache entries ************/
   // (we need to populate attribute cache with entries for the relation catalog
@@ -117,6 +133,38 @@ OpenRelTable::OpenRelTable() {
       
   // set the value at AttrCacheTable::attrCache[ATTRCAT_RELID]
   AttrCacheTable::attrCache[ATTRCAT_RELID]=head;
+  //Exercise Q1 stage 3 set up Student relation attributes by loading from disk
+      RecBuffer attrCatBlock2(ATTRCAT_BLOCK);
+      Attribute attrCatRecord2[ATTRCAT_NO_ATTRS];
+      head=nullptr;
+      tail=nullptr;
+   for (int i = 0; i < SLOTMAP_SIZE_RELCAT_ATTRCAT; i++) {
+    attrCatBlock2.getRecord(attrCatRecord2, i);
+    if (strcmp(attrCatRecord2[ATTRCAT_REL_NAME_INDEX].sVal, "Students") == 0) {
+ 
+
+
+        AttrCacheEntry*attrCacheEntry=(AttrCacheEntry*)malloc(sizeof(AttrCacheEntry));
+        attrCatBlock2.getRecord(attrCatRecord2,i);
+        AttrCacheTable::recordToAttrCatEntry(attrCatRecord2,&attrCacheEntry->attrCatEntry);
+          attrCacheEntry->recId.block=ATTRCAT_BLOCK;
+            attrCacheEntry->recId.slot = i;
+            attrCacheEntry->next=nullptr;
+            if(head==nullptr){
+              head=attrCacheEntry;
+              tail=attrCacheEntry;
+            }
+            else{
+            tail->next=attrCacheEntry;
+              tail=attrCacheEntry;
+            }
+          
+        }
+   }
+    AttrCacheTable::attrCache[2]=head;
+    
+
+  
 }
 
 OpenRelTable::~OpenRelTable() {
