@@ -200,6 +200,9 @@ int OpenRelTable::getRelId(char relName[ATTR_SIZE]) {
   else if (strcmp(relName, ATTRCAT_RELNAME) == 0) {
     return ATTRCAT_RELID;
   }
+  else if(strcmp(relName, "Students")==0){ /*for stage4 exercise q1*/
+    return 2; 
+  }
   // else 
 
   return E_RELNOTOPEN;
