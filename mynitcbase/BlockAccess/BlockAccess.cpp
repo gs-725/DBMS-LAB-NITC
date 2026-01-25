@@ -1,6 +1,7 @@
 #include "BlockAccess.h"
 
 #include <cstring>
+#include <iostream>
 RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attribute attrVal, int op) {
     // get the previous search index of the relation relId from the relation cache
     // (use RelCacheTable::getSearchIndex() function)
@@ -48,15 +49,9 @@ RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attri
            existing block) */
         RecBuffer recBuffer(block);
 
-        // get the record with id (block, slot) using RecBuffer::getRecord()
         // get header of the block using RecBuffer::getHeader() function
-        // get slot map of the block using RecBuffer::getSlotMap() function
         struct HeadInfo head;
         recBuffer.getHeader(&head);
-        union Attribute record[head.numAttrs];
-        recBuffer.getRecord(record, slot);
-        unsigned char slotMap[head.numSlots];
-        recBuffer.getSlotMap(slotMap);
 
         // If slot >= the number of slots per block(i.e. no more slots in this block)
         if (slot >= head.numSlots)
@@ -68,6 +63,10 @@ RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attri
             continue;  // continue to the beginning of this while loop
         }
 
+        // get slot map of the block using RecBuffer::getSlotMap() function
+        unsigned char slotMap[head.numSlots];
+        recBuffer.getSlotMap(slotMap);
+
         // if slot is free skip the loop
         // (i.e. check if slot'th entry in slot map of block contains SLOT_UNOCCUPIED)
         if (slotMap[slot] == SLOT_UNOCCUPIED)
@@ -76,6 +75,10 @@ RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attri
             slot++;
             continue;
         }
+
+        // get the record with id (block, slot) using RecBuffer::getRecord()
+        union Attribute record[head.numAttrs];
+        recBuffer.getRecord(record, slot);
 
         // compare record's attribute value to the the given attrVal as below:
         /*
@@ -86,7 +89,10 @@ RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attri
         /* use the attribute offset to get the value of the attribute from
            current record */
         AttrCatEntry attrCatEntry;
-        AttrCacheTable::getAttrCatEntry(relId, attrName, &attrCatEntry);
+        int attrRet = AttrCacheTable::getAttrCatEntry(relId, attrName, &attrCatEntry);
+        if(attrRet != SUCCESS) {
+            return RecId{-1, -1};
+        }
         union Attribute recordAttrVal = record[attrCatEntry.offset];
 
         int cmpVal;  // will store the difference between the attributes
