@@ -197,7 +197,7 @@ int BlockAccess::renameRelation(char oldName[ATTR_SIZE], char newName[ATTR_SIZE]
             break;
         }
 
-        RecBuffer attrRecBuffer(ATTRCAT_BLOCK);
+        RecBuffer attrRecBuffer(attrSearchResult.block);
         union Attribute attrRecord[ATTRCAT_NO_ATTRS];
         attrRecBuffer.getRecord(attrRecord, attrSearchResult.slot);
 
@@ -249,7 +249,7 @@ int BlockAccess::renameAttribute(char relName[ATTR_SIZE], char oldName[ATTR_SIZE
 
         /* Get the record from the attribute catalog using RecBuffer.getRecord
           into attrCatEntryRecord */
-        RecBuffer attrRecBuffer(ATTRCAT_BLOCK);
+        RecBuffer attrRecBuffer(attrSearchResult.block);
         attrRecBuffer.getRecord(attrCatEntryRecord, attrSearchResult.slot);
 
         // if attrCatEntryRecord.attrName = oldName
@@ -276,7 +276,7 @@ int BlockAccess::renameAttribute(char relName[ATTR_SIZE], char oldName[ATTR_SIZE
          attrToRenameRecId.slot */
     //   update the AttrName of the record with newName
     //   set back the record with RecBuffer.setRecord
-    RecBuffer attrRecBuffer(ATTRCAT_BLOCK);
+    RecBuffer attrRecBuffer(attrToRenameRecId.block);
     attrRecBuffer.getRecord(attrCatEntryRecord, attrToRenameRecId.slot);
     std::strncpy(attrCatEntryRecord[ATTRCAT_ATTR_NAME_INDEX].sVal, newName, ATTR_SIZE);
     attrRecBuffer.setRecord(attrCatEntryRecord, attrToRenameRecId.slot);
