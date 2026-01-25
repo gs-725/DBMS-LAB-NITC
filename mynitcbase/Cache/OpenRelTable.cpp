@@ -285,7 +285,7 @@ int OpenRelTable::openRel( char relName[ATTR_SIZE]) {
       update the recId field of this Attribute Cache entry to attrcatRecId.
       add the Attribute Cache entry to the linked list of listHead .*/
       // NOTE: make sure to allocate memory for the AttrCacheEntry using malloc()
-      RecBuffer attrCatBlock(ATTRCAT_BLOCK);
+      RecBuffer attrCatBlock(attrcatRecId.block);
       Attribute attrCatRecord[ATTRCAT_NO_ATTRS];
       attrCatBlock.getRecord(attrCatRecord, attrcatRecId.slot);
       AttrCacheEntry* attrCacheEntry = (AttrCacheEntry*)malloc(sizeof(AttrCacheEntry));
