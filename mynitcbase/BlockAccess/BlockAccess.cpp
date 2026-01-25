@@ -129,3 +129,157 @@ RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attri
     // no record in the relation with Id relid satisfies the given condition
     return RecId{-1, -1};
 }
+
+int BlockAccess::renameRelation(char oldName[ATTR_SIZE], char newName[ATTR_SIZE]){
+    /* reset the searchIndex of the relation catalog using
+       RelCacheTable::resetSearchIndex() */
+       RelCacheTable::resetSearchIndex(RELCAT_RELID); 
+
+    Attribute newRelationName;    // set newRelationName with newName
+    std::strncpy(newRelationName.sVal, newName, ATTR_SIZE);
+
+    // search the relation catalog for an entry with "RelName" = newRelationName
+    RecId searchResult = linearSearch(RELCAT_RELID, (char*)"RelName", newRelationName, EQ);
+
+    // If relation with name newName already exists (result of linearSearch
+    //                                               is not {-1, -1})
+    //    return E_RELEXIST;
+    if (searchResult.block != -1 && searchResult.slot != -1) {
+        return E_RELEXIST;
+                                                            }
+
+
+    /* reset the searchIndex of the relation catalog using
+       RelCacheTable::resetSearchIndex() */
+    RelCacheTable::resetSearchIndex(RELCAT_RELID);
+
+    Attribute oldRelationName;    // set oldRelationName with oldName
+    std::strncpy(oldRelationName.sVal, oldName, ATTR_SIZE);
+
+    // search the relation catalog for an entry with "RelName" = oldRelationName
+    searchResult = linearSearch(RELCAT_RELID, (char*)"RelName", oldRelationName, EQ);
+    // If relation with name oldName does not exist (result of linearSearch is {-1, -1})
+    //    return E_RELNOTEXIST;
+    if (searchResult.block == -1 && searchResult.slot == -1) {
+        return E_RELNOTEXIST;
+                                                            }
+
+    /* get the relation catalog record of the relation to rename using a RecBuffer
+       on the relation catalog [RELCAT_BLOCK] and RecBuffer.getRecord function
+    */
+    RecBuffer recBuffer(RELCAT_BLOCK);
+    union Attribute record[RELCAT_NO_ATTRS];
+    recBuffer.getRecord(record, searchResult.slot);
+    /* update the relation name attribute in the record with newName.
+       (use RELCAT_REL_NAME_INDEX) */
+    std::strncpy(record[RELCAT_REL_NAME_INDEX].sVal, newName, ATTR_SIZE);
+    // set back the record value using RecBuffer.setRecord
+    recBuffer.setRecord(record, searchResult.slot);
+
+    /*
+    update all the attribute catalog entries in the attribute catalog corresponding
+    to the relation with relation name oldName to the relation name newName
+    */
+
+    /* reset the searchIndex of the attribute catalog using
+       RelCacheTable::resetSearchIndex() */
+    RelCacheTable::resetSearchIndex(ATTRCAT_RELID);
+
+    //for i = 0 to numberOfAttributes :
+    //    linearSearch on the attribute catalog for relName = oldRelationName
+    //    get the record using RecBuffer.getRecord
+    //
+    //    update the relName field in the record to newName
+    //    set back the record using RecBuffer.setRecord
+    while (true) {
+        RecId attrSearchResult = linearSearch(ATTRCAT_RELID, (char*)"RelName", oldRelationName, EQ);
+        if (attrSearchResult.block == -1 && attrSearchResult.slot == -1) {
+            break;
+        }
+
+        RecBuffer attrRecBuffer(attrSearchResult.block);
+        union Attribute attrRecord[ATTRCAT_NO_ATTRS];
+        attrRecBuffer.getRecord(attrRecord, attrSearchResult.slot);
+
+        std::strncpy(attrRecord[ATTRCAT_REL_NAME_INDEX].sVal, newName, ATTR_SIZE);
+
+        attrRecBuffer.setRecord(attrRecord, attrSearchResult.slot);
+    }
+
+    return SUCCESS;
+}
+
+int BlockAccess::renameAttribute(char relName[ATTR_SIZE], char oldName[ATTR_SIZE], char newName[ATTR_SIZE]) {
+
+    /* reset the searchIndex of the relation catalog using
+       RelCacheTable::resetSearchIndex() */
+    RelCacheTable::resetSearchIndex(RELCAT_RELID);
+
+    Attribute relNameAttr;    // set relNameAttr to relName
+    std::strncpy(relNameAttr.sVal, relName, ATTR_SIZE);
+
+    // Search for the relation with name relName in relation catalog using linearSearch()
+    // If relation with name relName does not exist (search returns {-1,-1})
+    //    return E_RELNOTEXIST;
+    RecId relSearchResult = linearSearch(RELCAT_RELID, (char*)"RelName", relNameAttr, EQ);
+    if (relSearchResult.block == -1 && relSearchResult.slot == -1) {
+        return E_RELNOTEXIST;
+                                                                    }
+
+    /* reset the searchIndex of the attribute catalog using
+       RelCacheTable::resetSearchIndex() */
+    RelCacheTable::resetSearchIndex(ATTRCAT_RELID);
+
+    /* declare variable attrToRenameRecId used to store the attr-cat recId
+    of the attribute to rename */
+    RecId attrToRenameRecId{-1, -1};
+    Attribute attrCatEntryRecord[ATTRCAT_NO_ATTRS];
+
+    /* iterate over all Attribute Catalog Entry record corresponding to the
+       relation to find the required attribute */
+    while (true) {
+        // linear search on the attribute catalog for RelName = relNameAttr
+        RecId attrSearchResult = linearSearch(ATTRCAT_RELID,(char*)"RelName", relNameAttr, EQ);
+
+        // if there are no more attributes left to check (linearSearch returned {-1,-1})
+        //     break;
+        if (attrSearchResult.block == -1 && attrSearchResult.slot == -1) {
+            break;
+                                                                            }
+
+        /* Get the record from the attribute catalog using RecBuffer.getRecord
+          into attrCatEntryRecord */
+        RecBuffer attrRecBuffer(attrSearchResult.block);
+        attrRecBuffer.getRecord(attrCatEntryRecord, attrSearchResult.slot);
+
+        // if attrCatEntryRecord.attrName = oldName
+        //     attrToRenameRecId = block and slot of this record
+        if (std::strncmp(attrCatEntryRecord[ATTRCAT_ATTR_NAME_INDEX].sVal, oldName, ATTR_SIZE) == 0) {
+            attrToRenameRecId = attrSearchResult;
+                                                                                                    }
+
+        // if attrCatEntryRecord.attrName = newName
+        //     return E_ATTREXIST;
+        if (std::strncmp(attrCatEntryRecord[ATTRCAT_ATTR_NAME_INDEX].sVal, newName, ATTR_SIZE) == 0) {
+            return E_ATTREXIST;
+                                                                                                    }
+    }
+
+    // if attrToRenameRecId == {-1, -1}
+    //     return E_ATTRNOTEXIST;
+    if (attrToRenameRecId.block == -1 && attrToRenameRecId.slot == -1) {
+        return E_ATTRNOTEXIST;
+                                                                        }
+
+    // Update the entry corresponding to the attribute in the Attribute Catalog Relation.
+    /*   declare a RecBuffer for attrToRenameRecId.block and get the record at
+         attrToRenameRecId.slot */
+    //   update the AttrName of the record with newName
+    //   set back the record with RecBuffer.setRecord
+    RecBuffer attrRecBuffer(attrToRenameRecId.block);
+    attrRecBuffer.getRecord(attrCatEntryRecord, attrToRenameRecId.slot);
+    std::strncpy(attrCatEntryRecord[ATTRCAT_ATTR_NAME_INDEX].sVal, newName, ATTR_SIZE);
+    attrRecBuffer.setRecord(attrCatEntryRecord, attrToRenameRecId.slot);
+
+    return SUCCESS;
+}
