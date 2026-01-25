@@ -2,14 +2,20 @@
 
 #include <cstring>
 #include <cstdlib>
+#include<bits/stdc++.h>
+#include <iostream>
 
+OpenRelTableMetaInfo OpenRelTable::tableMetaInfo[MAX_OPEN];
 
 OpenRelTable::OpenRelTable() {
 
   // initialize relCache and attrCache with nullptr
+  // initialise all values in relCache and attrCache to be nullptr and all entries
+  // in tableMetaInfo to be free
   for (int i = 0; i < MAX_OPEN; ++i) {
     RelCacheTable::relCache[i] = nullptr;
     AttrCacheTable::attrCache[i] = nullptr;
+    tableMetaInfo[i].free = true;
   }
 
   /************ Setting up Relation Cache entries ************/
@@ -26,6 +32,8 @@ OpenRelTable::OpenRelTable() {
   RelCacheTable::recordToRelCatEntry(relCatRecord, &relCacheEntry.relCatEntry);
   relCacheEntry.recId.block = RELCAT_BLOCK;
   relCacheEntry.recId.slot = RELCAT_SLOTNUM_FOR_RELCAT;
+  relCacheEntry.searchIndex.block = -1;
+  relCacheEntry.searchIndex.slot = -1;
 
   // allocate this on the heap because we want it to persist outside this function
   RelCacheTable::relCache[RELCAT_RELID] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry));
@@ -37,33 +45,18 @@ OpenRelTable::OpenRelTable() {
   // from the record at RELCAT_SLOTNUM_FOR_ATTRCAT
   RecBuffer relCatBlock1(RELCAT_BLOCK);
   Attribute relCatRecord1[RELCAT_NO_ATTRS];
-  relCatBlock.getRecord(relCatRecord1, RELCAT_SLOTNUM_FOR_ATTRCAT);
+  relCatBlock1.getRecord(relCatRecord1, RELCAT_SLOTNUM_FOR_ATTRCAT);
   struct RelCacheEntry attrRelCacheEntry;
   RelCacheTable::recordToRelCatEntry(relCatRecord1,&attrRelCacheEntry.relCatEntry);
   attrRelCacheEntry.recId.block= RELCAT_BLOCK;
   attrRelCacheEntry.recId.slot= RELCAT_SLOTNUM_FOR_ATTRCAT;
 
+
   // set the value at RelCacheTable::relCache[ATTRCAT_RELID]
   RelCacheTable::relCache[ATTRCAT_RELID] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry));
   *(RelCacheTable::relCache[ATTRCAT_RELID]) = attrRelCacheEntry;
 
-//Exercise Q1 stage 3 set up Student relation by loading from disk
-RecBuffer relCatBlock2(RELCAT_BLOCK);
-Attribute relCatRecord2[RELCAT_NO_ATTRS];
-struct RelCacheEntry studentRelCacheEntry;
-for (int i = 0; i < SLOTMAP_SIZE_RELCAT_ATTRCAT; i++) {
-    relCatBlock2.getRecord(relCatRecord2, i);
-    if (strcmp(relCatRecord2[RELCAT_REL_NAME_INDEX].sVal, "Students") == 0) {
-   
-        studentRelCacheEntry.recId.slot = i;
-        break;
-    }
-}
 
-RelCacheTable::recordToRelCatEntry(relCatRecord2,&studentRelCacheEntry.relCatEntry);
-studentRelCacheEntry.recId.block= RELCAT_BLOCK;
-RelCacheTable::relCache[2] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry));
-*(RelCacheTable::relCache[2]) = studentRelCacheEntry;
 
   /************ Setting up Attribute cache entries ************/
   // (we need to populate attribute cache with entries for the relation catalog
@@ -73,6 +66,7 @@ RelCacheTable::relCache[2] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry)
   RecBuffer attrCatBlock(ATTRCAT_BLOCK);
 
   Attribute attrCatRecord[ATTRCAT_NO_ATTRS];
+  memset(attrCatRecord, 0, sizeof(attrCatRecord));
 
   // iterate through all the attributes of the relation catalog and create a linked
   // list of AttrCacheEntry (slots 0 to 5)
@@ -115,7 +109,7 @@ RelCacheTable::relCache[2] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry)
         tail=nullptr;
       for(int i=6;i<12;i++){
        AttrCacheEntry*attrCacheEntry=(AttrCacheEntry*)malloc(sizeof(AttrCacheEntry));
-       attrCatBlock.getRecord(attrCatRecord1,i);
+       attrCatBlock1.getRecord(attrCatRecord1,i);
        AttrCacheTable::recordToAttrCatEntry(attrCatRecord1,&attrCacheEntry->attrCatEntry);
          attrCacheEntry->recId.block=ATTRCAT_BLOCK;
            attrCacheEntry->recId.slot = i;
@@ -133,56 +127,30 @@ RelCacheTable::relCache[2] = (struct RelCacheEntry*)malloc(sizeof(RelCacheEntry)
       
   // set the value at AttrCacheTable::attrCache[ATTRCAT_RELID]
   AttrCacheTable::attrCache[ATTRCAT_RELID]=head;
-  //Exercise Q1 stage 3 set up Student relation attributes by loading from disk
-      RecBuffer attrCatBlock2(ATTRCAT_BLOCK);
-      Attribute attrCatRecord2[ATTRCAT_NO_ATTRS];
-      head=nullptr;
-      tail=nullptr;
-   for (int i = 0; i < SLOTMAP_SIZE_RELCAT_ATTRCAT; i++) {
-    attrCatBlock2.getRecord(attrCatRecord2, i);
-    if (strcmp(attrCatRecord2[ATTRCAT_REL_NAME_INDEX].sVal, "Students") == 0) {
-        AttrCacheEntry*attrCacheEntry=(AttrCacheEntry*)malloc(sizeof(AttrCacheEntry));
-        attrCatBlock2.getRecord(attrCatRecord2,i);
-        AttrCacheTable::recordToAttrCatEntry(attrCatRecord2,&attrCacheEntry->attrCatEntry);
-          attrCacheEntry->recId.block=ATTRCAT_BLOCK;
-            attrCacheEntry->recId.slot = i;
-            attrCacheEntry->next=nullptr;
-            if(head==nullptr){
-              head=attrCacheEntry;
-              tail=attrCacheEntry;
-            }
-            else{
-            tail->next=attrCacheEntry;
-              tail=attrCacheEntry;
-            }
-          
-        }
-   }
-    AttrCacheTable::attrCache[2]=head;
-    
-
   
+
+  // in the tableMetaInfo array
+  //   set free = false for RELCAT_RELID and ATTRCAT_RELID
+  //   set relname for RELCAT_RELID and ATTRCAT_RELID
+  tableMetaInfo[RELCAT_RELID].free = false;
+  strcpy(tableMetaInfo[RELCAT_RELID].relName, RELCAT_RELNAME);
+  tableMetaInfo[ATTRCAT_RELID].free = false;
+  strcpy(tableMetaInfo[ATTRCAT_RELID].relName, ATTRCAT_RELNAME);
 }
 
 OpenRelTable::~OpenRelTable() {
-  // free all the memory that you allocated in the constructor
-  /************ Free Relation Cache entries ************/
-  for (int i = 0; i < MAX_OPEN; ++i) {
-    if (RelCacheTable::relCache[i] != nullptr) {
-      free(RelCacheTable::relCache[i]);
-      RelCacheTable::relCache[i] = nullptr;
+  // close all open relations (from rel-id = 2 onwards. Why?)
+  for (int i = 2; i < MAX_OPEN; ++i) {
+    if (!tableMetaInfo[i].free) {
+      OpenRelTable::closeRel(i); // we will implement this function later
     }
   }
-  /************ Free Attribute Cache entries ************/
-  for (int i = 0; i < MAX_OPEN; ++i) {
-    AttrCacheEntry* curr = AttrCacheTable::attrCache[i];
-    while (curr != nullptr) {
-      AttrCacheEntry* temp = curr;
-      curr = curr->next;
-      free(temp);
-    }
-    AttrCacheTable::attrCache[i] = nullptr;
-  }
+
+  // free the memory allocated for rel-id 0 and 1 in the caches
+  free(RelCacheTable::relCache[RELCAT_RELID]);
+  RelCacheTable::relCache[RELCAT_RELID] = nullptr;
+  free(RelCacheTable::relCache[ATTRCAT_RELID]);
+  RelCacheTable::relCache[ATTRCAT_RELID] = nullptr;
 }
 
 /* This function will open a relation having name `relName`.
@@ -191,19 +159,194 @@ will just hardcode it. In subsequent stages, we will loop through all the relati
 and open the appropriate one.
 */
 int OpenRelTable::getRelId(char relName[ATTR_SIZE]) {
+ /* traverse through the tableMetaInfo array,
+    find the entry in the Open Relation Table corresponding to relName.*/
 
-  // if relname is RELCAT_RELNAME, return RELCAT_RELID
-  if (strcmp(relName, RELCAT_RELNAME) == 0) {
-    return RELCAT_RELID;
-  }
-  // if relname is ATTRCAT_RELNAME, return ATTRCAT_RELID
-  else if (strcmp(relName, ATTRCAT_RELNAME) == 0) {
-    return ATTRCAT_RELID;
-  }
-  else if(strcmp(relName, "Students")==0){ /*for stage4 exercise q1*/
-    return 2; 
-  }
-  // else 
+  // if found return the relation id, else indicate that the relation do not
+  // have an entry in the Open Relation Table.
+  for (int i = 0; i < MAX_OPEN; ++i) {
+    if (!tableMetaInfo[i].free && strcmp(tableMetaInfo[i].relName, relName) == 0) {
+      return i;
+                                                                                  }
+                                      }
 
   return E_RELNOTOPEN;
+}
+int OpenRelTable::getFreeOpenRelTableEntry() {
+
+  /* traverse through the tableMetaInfo array,
+    find a free entry in the Open Relation Table.*/
+
+  // if found return the relation id, else return E_CACHEFULL.
+  for (int i = 0; i < MAX_OPEN; ++i) {
+    if (tableMetaInfo[i].free) {
+      return i;
+                                }
+                                      }
+  return E_CACHEFULL;
+}
+
+int OpenRelTable::openRel( char relName[ATTR_SIZE]) {
+
+  if(/* the relation `relName` already has an entry in the Open Relation Table */
+     OpenRelTable::getRelId((char*)relName) >= 0&& OpenRelTable::getRelId((char*)relName)<MAX_OPEN) {
+    // (checked using OpenRelTable::getRelId())
+    return OpenRelTable::getRelId((char*)relName);
+
+    // return that relation id;
+                                                                                                    }
+    
+
+  /* find a free slot in the Open Relation Table
+     using OpenRelTable::getFreeOpenRelTableEntry(). */
+     int freeSlot=OpenRelTable::getFreeOpenRelTableEntry();
+
+  if (freeSlot<0||freeSlot>=MAX_OPEN||freeSlot==E_CACHEFULL/* free slot not available */){
+    return E_CACHEFULL;
+                                                                                        }
+  
+
+  // let relId be used to store the free slot.
+  int relId;
+  relId=freeSlot;
+
+  /****** Setting up Relation Cache entry for the relation ******/
+
+  /* search for the entry with relation name, relName, in the Relation Catalog using
+      BlockAccess::linearSearch().
+      Care should be taken to reset the searchIndex of the relation RELCAT_RELID
+      before calling linearSearch().*/
+      RelCacheTable::resetSearchIndex(RELCAT_RELID);
+ 
+      union Attribute relNameAttr;
+      strcpy(relNameAttr.sVal,(char*)relName);
+
+      RecId ret=BlockAccess::linearSearch(RELCAT_RELID,(char*)"RelName",relNameAttr,EQ);
+
+
+  // relcatRecId stores the rec-id of the relation `relName` in the Relation Catalog.
+  RecId relcatRecId;
+  relcatRecId=ret;
+
+  if (/* relcatRecId == {-1, -1} */
+     relcatRecId.block == -1 && relcatRecId.slot == -1) {
+    // (the relation is not found in the Relation Catalog.)
+    return E_RELNOTEXIST;
+                                                          }
+
+
+  /* read the record entry corresponding to relcatRecId and create a relCacheEntry
+      on it using RecBuffer::getRecord() and RelCacheTable::recordToRelCatEntry().
+      update the recId field of this Relation Cache entry to relcatRecId.
+      use the Relation Cache entry to set the relId-th entry of the RelCacheTable.
+    NOTE: make sure to allocate memory for the RelCacheEntry using malloc()
+  */
+  RecBuffer relCatBlock(RELCAT_BLOCK);
+  Attribute relCatRecord[RELCAT_NO_ATTRS];
+  relCatBlock.getRecord(relCatRecord,relcatRecId.slot);
+  struct RelCacheEntry relCacheEntry;
+  RelCacheTable::recordToRelCatEntry(relCatRecord,&relCacheEntry.relCatEntry);
+  relCacheEntry.recId=relcatRecId;
+
+  RelCacheTable::relCache[relId]=(struct RelCacheEntry*)malloc(sizeof(RelCacheEntry));
+
+  *(RelCacheTable::relCache[relId])=relCacheEntry;
+
+  /****** Setting up Attribute Cache entry for the relation ******/
+
+  // let listHead be used to hold the head of the linked list of attrCache entries.
+  AttrCacheEntry* listHead;
+
+  /*iterate over all the entries in the Attribute Catalog corresponding to each
+  attribute of the relation relName by multiple calls of BlockAccess::linearSearch()
+  care should be taken to reset the searchIndex of the relation, ATTRCAT_RELID,
+  corresponding to Attribute Catalog before the first call to linearSearch().*/
+  RelCacheTable::resetSearchIndex(ATTRCAT_RELID);
+  listHead = nullptr;
+  AttrCacheEntry* tail = nullptr;
+  union Attribute relNameAttr1;
+  strcpy(relNameAttr1.sVal, (char*)relName);
+
+  while (true) {
+    RecId ret = BlockAccess::linearSearch(ATTRCAT_RELID, (char*)"RelName", relNameAttr1, EQ);
+    if (ret.block == -1 && ret.slot == -1) {
+      break;
+                                            } 
+  else    
+  {
+      /* let attrcatRecId store a valid record id an entry of the relation, relName,
+      in the Attribute Catalog.*/
+      RecId attrcatRecId;
+      attrcatRecId = ret;
+
+      /* read the record entry corresponding to attrcatRecId and create an
+      Attribute Cache entry on it using RecBuffer::getRecord() and
+      AttrCacheTable::recordToAttrCatEntry().
+      update the recId field of this Attribute Cache entry to attrcatRecId.
+      add the Attribute Cache entry to the linked list of listHead .*/
+      // NOTE: make sure to allocate memory for the AttrCacheEntry using malloc()
+      RecBuffer attrCatBlock(attrcatRecId.block);
+      Attribute attrCatRecord[ATTRCAT_NO_ATTRS];
+      attrCatBlock.getRecord(attrCatRecord, attrcatRecId.slot);
+      AttrCacheEntry* attrCacheEntry = (AttrCacheEntry*)malloc(sizeof(AttrCacheEntry));
+  
+      AttrCacheTable::recordToAttrCatEntry(attrCatRecord, &attrCacheEntry->attrCatEntry);
+  
+      attrCacheEntry->recId = attrcatRecId;
+      attrCacheEntry->next = nullptr;
+      if (listHead == nullptr) {
+        listHead = attrCacheEntry;
+        tail = attrCacheEntry;
+      } else {
+        tail->next = attrCacheEntry;
+        tail = attrCacheEntry;  
+  }
+  }
+}
+  // set the relIdth entry of the AttrCacheTable to listHead.
+
+  /****** Setting up metadata in the Open Relation Table for the relation******/
+
+  // update the relIdth entry of the tableMetaInfo with free as false and
+  // relName as the input.
+  AttrCacheTable::attrCache[relId] = listHead;
+  tableMetaInfo[relId].free = false;
+  strcpy(tableMetaInfo[relId].relName, (char*)relName);
+
+  
+  return relId;
+}
+
+
+int OpenRelTable::closeRel(int relId) {
+  if (relId == RELCAT_RELID || relId == ATTRCAT_RELID /* relation is relation catalog or attribute catalog */) {
+    return E_NOTPERMITTED;
+  }
+
+  if (relId < 0 || relId >= MAX_OPEN  /* invalid relId */) {
+    return E_OUTOFBOUND;
+  }
+
+  if (tableMetaInfo[relId].free /* relation is not open */) {
+    return E_RELNOTOPEN;
+  }
+
+  // free the memory allocated in the relation and attribute caches which was
+  // allocated in the OpenRelTable::openRel() function
+  free(RelCacheTable::relCache[relId]);
+  AttrCacheEntry* current = AttrCacheTable::attrCache[relId];
+  while (current != nullptr) {
+    AttrCacheEntry* temp = current;
+    current = current->next;
+    free(temp);
+                            }                       
+
+  // update `tableMetaInfo` to set `relId` as a free slot
+  // update `relCache` and `attrCache` to set the entry at `relId` to nullptr
+  tableMetaInfo[relId].free = true;
+  strcpy(tableMetaInfo[relId].relName, "");
+  RelCacheTable::relCache[relId] = nullptr;
+  AttrCacheTable::attrCache[relId] = nullptr;
+
+  return SUCCESS;
 }
