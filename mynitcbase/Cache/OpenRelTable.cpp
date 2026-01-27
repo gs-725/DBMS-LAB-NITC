@@ -325,21 +325,56 @@ int OpenRelTable::closeRel(int relId) {
 
   if (relId < 0 || relId >= MAX_OPEN  /* invalid relId */) {
     return E_OUTOFBOUND;
-  }
+                                                            }
 
   if (tableMetaInfo[relId].free /* relation is not open */) {
     return E_RELNOTOPEN;
-  }
+                                                            }
 
+  /****** Releasing the Relation Cache entry of the relation ***** */
+
+  if (RelCacheTable::relCache[relId]->dirty/* RelCatEntry of the relId-th Relation Cache entry has been modified */)
+  {
+
+    /* Get the Relation Catalog entry from RelCacheTable::relCache
+    Then convert it to a record using RelCacheTable::relCatEntryToRecord(). */
+    struct RelCatEntry relCatEntry = RelCacheTable::relCache[relId]->relCatEntry;
+    union Attribute record[RELCAT_NO_ATTRS];
+    RelCacheTable::relCatEntryToRecord(&relCatEntry, record);
+    RecId recId = RelCacheTable::relCache[relId]->recId;
+
+    // declaring an object of RecBuffer class to write back to the buffer
+    RecBuffer relCatBlock(recId.block);
+
+    // Write back to the buffer using relCatBlock.setRecord() with recId.slot
+    relCatBlock.setRecord(record, recId.slot);
+    }                                                          
+  
+
+  
+
+  
+
+
+  /****** Set the Open Relation Table entry of the relation as free ******/
+
+  // update `metainfo` to set `relId` as a free slot
   // free the memory allocated in the relation and attribute caches which was
   // allocated in the OpenRelTable::openRel() function
   free(RelCacheTable::relCache[relId]);
+
+  /****** Releasing the Attribute Cache entry of the relation ******/
+  // free the memory allocated in the attribute caches which was
+  // allocated in the OpenRelTable::openRel() function
   AttrCacheEntry* current = AttrCacheTable::attrCache[relId];
   while (current != nullptr) {
     AttrCacheEntry* temp = current;
     current = current->next;
     free(temp);
-                            }                       
+                            }
+  // (because we are not modifying the attribute cache at this stage,
+  // write-back is not required. We will do it in subsequent
+  // stages when it becomes needed)                       
 
   // update `tableMetaInfo` to set `relId` as a free slot
   // update `relCache` and `attrCache` to set the entry at `relId` to nullptr
@@ -349,4 +384,4 @@ int OpenRelTable::closeRel(int relId) {
   AttrCacheTable::attrCache[relId] = nullptr;
 
   return SUCCESS;
-}
+                                      }
