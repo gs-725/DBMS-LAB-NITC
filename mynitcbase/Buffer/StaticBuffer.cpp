@@ -3,8 +3,15 @@
 
 unsigned char StaticBuffer::blocks[BUFFER_CAPACITY][BLOCK_SIZE];
 struct BufferMetaInfo StaticBuffer::metainfo[BUFFER_CAPACITY];
+// declare the blockAllocMap array
+unsigned char StaticBuffer::blockAllocMap[DISK_BLOCKS];
 
 StaticBuffer::StaticBuffer() {
+ // copy blockAllocMap blocks from disk to buffer (using readblock() of disk)
+  // blocks 0 to 3
+  for (int blockNum = 0;blockNum<4;blockNum++/*blockNum = 0 to 3*/) {
+    Disk::readBlock(blockAllocMap + blockNum * BLOCK_SIZE, blockNum);
+                                                                    }
 
   // initialise all blocks as free
  //for (/*bufferIndex = 0 to BUFFER_CAPACITY-1*/) {
@@ -24,6 +31,10 @@ StaticBuffer::StaticBuffer() {
 
 // write back all modified blocks on system exit
 StaticBuffer::~StaticBuffer() {
+  // copy blockAllocMap blocks from buffer to disk(using writeblock() of disk)
+  for (int blockNum = 0;blockNum<4;blockNum++/*blockNum = 0 to 3*/) {
+    Disk::writeBlock(blockAllocMap + blockNum * BLOCK_SIZE, blockNum);
+                                                                    }
   /*iterate through all the buffer blocks,
     write back blocks with metainfo as free=false,dirty=true
     using Disk::writeBlock()

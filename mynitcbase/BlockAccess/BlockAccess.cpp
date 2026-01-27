@@ -283,3 +283,194 @@ int BlockAccess::renameAttribute(char relName[ATTR_SIZE], char oldName[ATTR_SIZE
 
     return SUCCESS;
 }
+
+int BlockAccess::insert(int relId, Attribute *record) {
+    // get the relation catalog entry from relation cache
+    // ( use RelCacheTable::getRelCatEntry() of Cache Layer)
+    RelCatEntry relCatEntry;
+    RelCacheTable::getRelCatEntry(relId, &relCatEntry);
+
+    int blockNum = relCatEntry.firstBlk/* first record block of the relation (from the rel-cat entry)*/;
+
+    // rec_id will be used to store where the new record will be inserted
+    RecId rec_id = {-1, -1};
+
+    int numOfSlots = relCatEntry.numSlotsPerBlk/* number of slots per record block */;
+    int numOfAttributes = relCatEntry.numAttrs/* number of attributes of the relation */;
+
+    int prevBlockNum =-1 /* block number of the last element in the linked list = -1 */;
+
+    /*
+        Traversing the linked list of existing record blocks of the relation
+        until a free slot is found OR
+        until the end of the list is reached
+    */
+    while (blockNum != -1) {
+        // create a RecBuffer object for blockNum (using appropriate constructor!)
+        RecBuffer recBuffer(blockNum);
+
+        // get header of block(blockNum) using RecBuffer::getHeader() function
+        struct HeadInfo header;
+        recBuffer.getHeader(&header);
+
+        // get slot map of block(blockNum) using RecBuffer::getSlotMap() function
+        unsigned char slotMap[header.numSlots];
+        recBuffer.getSlotMap(slotMap);
+
+        // search for free slot in the block 'blockNum' and store it's rec-id in rec_id
+        // (Free slot can be found by iterating over the slot map of the block)
+        /* slot map stores SLOT_UNOCCUPIED if slot is free and
+           SLOT_OCCUPIED if slot is occupied) */
+        
+
+        /* if a free slot is found, set rec_id and discontinue the traversal
+           of the linked list of record blocks (break from the loop) */
+        for (int slotNum = 0; slotNum < numOfSlots; slotNum++) {
+            // if slotNum'th entry in slot map is SLOT_UNOCCUPIED
+            if (slotMap[slotNum] == SLOT_UNOCCUPIED) {
+                // set rec_id.block = blockNum
+                rec_id.block = blockNum;
+                // set rec_id.slot = slotNum
+                rec_id.slot = slotNum;
+                // break from the loop
+                break;
+                                                    
+                                                        }
+                                                                }   
+
+        /* otherwise, continue to check the next block by updating the
+           block numbers as follows:
+              update prevBlockNum = blockNum
+              update blockNum = header.rblock (next element in the linked
+                                               list of record blocks)
+        */
+        if (rec_id.block != -1 && rec_id.slot != -1) {
+            break;
+        } else {
+            prevBlockNum = blockNum;
+            blockNum = header.rblock;
+                }
+                            }
+
+    //  if no free slot is found in existing record blocks (rec_id = {-1, -1})
+    if (rec_id.block == -1 && rec_id .slot == -1)
+    {
+        // if relation is RELCAT, do not allocate any more blocks
+        //     return E_MAXRELATIONS;
+        if (relId == RELCAT_RELID) {
+            return E_MAXRELATIONS;
+                                    }
+
+        // Otherwise,
+        // get a new record block (using the appropriate RecBuffer constructor!)
+        RecBuffer newRecBuffer;
+        // get the block number of the newly allocated block
+        // (use BlockBuffer::getBlockNum() function)
+        // let ret be the return value of getBlockNum() function call
+        int ret = newRecBuffer.getBlockNum();
+   
+        if (ret == E_DISKFULL) {
+            return E_DISKFULL;
+                                }
+
+        // Assign rec_id.block = new block number(i.e. ret) and rec_id.slot = 0
+        rec_id.block = ret;
+        rec_id .slot = 0;
+
+        /*
+            set the header of the new record block such that it links with
+            existing record blocks of the relation
+            set the block's header as follows:
+            blockType: REC, pblock: -1
+            lblock
+                  = -1 (if linked list of existing record blocks was empty
+                         i.e this is the first insertion into the relation)
+                  = prevBlockNum (otherwise),
+            rblock: -1, numEntries: 0,
+            numSlots: numOfSlots, numAttrs: numOfAttributes
+            (use BlockBuffer::setHeader() function)
+        */
+        struct HeadInfo newBlockHeader;
+        newBlockHeader.blockType = REC;
+        newBlockHeader.pblock = -1;
+        if (prevBlockNum == -1) {
+            newBlockHeader.lblock = -1;
+        } else {
+            newBlockHeader.lblock = prevBlockNum;
+        }
+        newBlockHeader.rblock = -1;
+        newBlockHeader.numEntries = 0;
+        newBlockHeader.numSlots = numOfSlots;
+        newBlockHeader.numAttrs = numOfAttributes;
+
+        /*
+            set block's slot map with all slots marked as free
+            (i.e. store SLOT_UNOCCUPIED for all the entries)
+            (use RecBuffer::setSlotMap() function)
+        */
+        unsigned char newSlotMap[numOfSlots];
+        for (int i = 0; i < numOfSlots; i++) {
+            newSlotMap[i] = SLOT_UNOCCUPIED;
+                                        }
+        
+        newRecBuffer.setHeader(&newBlockHeader);
+        newRecBuffer.setSlotMap(newSlotMap);
+
+        // if prevBlockNum != -1
+        if (prevBlockNum != -1)
+        {
+            // create a RecBuffer object for prevBlockNum
+            RecBuffer prevRecBuffer(prevBlockNum);
+            // get the header of the block prevBlockNum and
+            // update the rblock field of the header to the new block
+            // number i.e. rec_id.block
+            // (use BlockBuffer::setHeader() function)
+            struct HeadInfo prevHeader;
+            prevRecBuffer.getHeader(&prevHeader);
+            prevHeader.rblock = rec_id.block;
+            prevRecBuffer.setHeader(&prevHeader);
+        }
+        // else
+        else
+        {
+            // update first block field in the relation catalog entry to the
+            // new block (using RelCacheTable::setRelCatEntry() function)
+            relCatEntry.firstBlk = rec_id.block;
+            RelCacheTable::setRelCatEntry(relId, &relCatEntry);
+        }
+
+        // update last block field in the relation catalog entry to the
+        // new block (using RelCacheTable::setRelCatEntry() function)
+        relCatEntry.lastBlk = rec_id.block;
+        RelCacheTable::setRelCatEntry(relId, &relCatEntry);
+    }
+
+    // create a RecBuffer object for rec_id.block
+    RecBuffer recBuffer(rec_id.block);
+    // insert the record into rec_id'th slot using RecBuffer.setRecord())
+    recBuffer.setRecord(record, rec_id.slot);
+
+    /* update the slot map of the block by marking entry of the slot to
+       which record was inserted as occupied) */
+    unsigned char slotMap[numOfSlots];
+    // (ie store SLOT_OCCUPIED in free_slot'th entry of slot map)
+    // (use RecBuffer::getSlotMap() and RecBuffer::setSlotMap() functions)
+    recBuffer.getSlotMap(slotMap);
+    slotMap[rec_id .slot] = SLOT_OCCUPIED;
+    recBuffer.setSlotMap(slotMap);
+
+    // increment the numEntries field in the header of the block to
+    // which record was inserted
+    // (use BlockBuffer::getHeader() and BlockBuffer::setHeader() functions)
+    struct HeadInfo header;
+    recBuffer.getHeader(&header);
+    header.numEntries += 1;
+    recBuffer.setHeader(&header);
+
+    // Increment the number of records field in the relation cache entry for
+    // the relation. (use RelCacheTable::setRelCatEntry function)
+    relCatEntry.numRecs += 1;
+    RelCacheTable::setRelCatEntry(relId, &relCatEntry);
+
+    return SUCCESS;
+}
