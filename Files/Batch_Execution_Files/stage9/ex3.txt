@@ -1,0 +1,10 @@
+create table QuizMarks(rollNo STR, name STR, cgpa NUM, quizMarks NUM, location STR);
+open table QuizMarks;
+insert into QuizMarks values from quizmarks.csv;
+select * from QuizMarks into relation1 where cgpa>8;
+open table relation1
+select * from relation1 into relation2 where quizMarks>85;
+open table relation2;
+select rollNo,name from relation2  into KeralaEligi where location=Kerala;
+select rollNo,name from relation2  into GujaratEligi where location=Gujarat;
+select rollNo,name from relation2  into TelanganaEligi where location=Telangana;
