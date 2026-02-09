@@ -474,3 +474,249 @@ int BlockAccess::insert(int relId, Attribute *record) {
 
     return SUCCESS;
 }
+
+/*
+NOTE: This function will copy the result of the search to the `record` argument.
+      The caller should ensure that space is allocated for `record` array
+      based on the number of attributes in the relation.
+*/
+int BlockAccess::search(int relId, Attribute *record, char attrName[ATTR_SIZE], Attribute attrVal, int op) {
+    // Declare a variable called recid to store the searched record
+    RecId recId;
+
+    /* search for the record id (recid) corresponding to the attribute with
+    attribute name attrName, with value attrval and satisfying the condition op
+    using linearSearch() */
+    recId = linearSearch(relId, attrName, attrVal, op);
+
+    // if there's no record satisfying the given condition (recId = {-1, -1})
+    //    return E_NOTFOUND;
+    if (recId.block == -1 && recId.slot == -1) {
+        return E_NOTFOUND;
+                                                    }
+
+    /* Copy the record with record id (recId) to the record buffer (record)
+       For this Instantiate a RecBuffer class object using recId and
+       call the appropriate method to fetch the record
+    */
+    RecBuffer recBuffer(recId.block);
+    recBuffer.getRecord(record, recId.slot);
+
+    return SUCCESS;
+}
+
+int BlockAccess::deleteRelation(char relName[ATTR_SIZE]) {
+    // if the relation to delete is either Relation Catalog or Attribute Catalog,
+    //     return E_NOTPERMITTED
+        // (check if the relation names are either "RELATIONCAT" and "ATTRIBUTECAT".
+        // you may use the following constants: RELCAT_NAME and ATTRCAT_NAME)
+    if (std::strncmp(relName, RELCAT_RELNAME, ATTR_SIZE) == 0 ||
+        std::strncmp(relName, ATTRCAT_RELNAME, ATTR_SIZE) == 0) {
+        return E_NOTPERMITTED;
+                                                                }
+
+    /* reset the searchIndex of the relation catalog using
+       RelCacheTable::resetSearchIndex() */
+    RelCacheTable::resetSearchIndex(RELCAT_RELID);
+
+    Attribute relNameAttr; // (stores relName as type union Attribute)
+    // assign relNameAttr.sVal = relName
+    std::strncpy(relNameAttr.sVal, relName, ATTR_SIZE);
+
+    //  linearSearch on the relation catalog for RelName = relNameAttr
+    RecId relSearchResult = linearSearch(RELCAT_RELID, (char*)"RelName", relNameAttr, EQ);
+
+    // if the relation does not exist (linearSearch returned {-1, -1})
+    //     return E_RELNOTEXIST
+    if (relSearchResult.block == -1 && relSearchResult.slot == -1) {
+        return E_RELNOTEXIST;
+                                                                    }
+
+    Attribute relCatEntryRecord[RELCAT_NO_ATTRS];
+    /* store the relation catalog record corresponding to the relation in
+       relCatEntryRecord using RecBuffer.getRecord */
+    RecBuffer relCatRecBuffer(RELCAT_BLOCK);
+    relCatRecBuffer.getRecord(relCatEntryRecord, relSearchResult .slot);
+
+    /* get the first record block of the relation (firstBlock) using the
+       relation catalog entry record */
+    int firstBlock =relCatEntryRecord[RELCAT_FIRST_BLOCK_INDEX].nVal;
+    /* get the number of attributes corresponding to the relation (numAttrs)
+       using the relation catalog entry record */
+    int numAttrs = relCatEntryRecord[RELCAT_NO_ATTRIBUTES_INDEX].nVal;
+
+    /*
+     Delete all the record blocks of the relation
+    */
+    // for each record block of the relation:
+    //     get block header using BlockBuffer.getHeader
+    //     get the next block from the header (rblock)
+    //     release the block using BlockBuffer.releaseBlock
+    //
+    //     Hint: to know if we reached the end, check if nextBlock = -1
+    int currentBlock = firstBlock;
+    while (currentBlock != -1) {
+        RecBuffer recBuffer(currentBlock);
+        struct HeadInfo header;
+        recBuffer.getHeader(&header);
+        int nextBlock = header.rblock;
+        recBuffer.releaseBlock();
+        currentBlock = nextBlock;
+                                    }
+
+
+    /***
+        Deleting attribute catalog entries corresponding the relation and index
+        blocks corresponding to the relation with relName on its attributes
+    ***/
+
+    // reset the searchIndex of the attribute catalog
+    RelCacheTable::resetSearchIndex(ATTRCAT_RELID);
+
+    // Get the relation catalog entry for ATTRCAT so we can update it when blocks are released
+    RelCatEntry attrCatRelEntry;
+    RelCacheTable::getRelCatEntry(ATTRCAT_RELID, &attrCatRelEntry);
+
+    int numberOfAttributesDeleted = 0;
+
+    while(true) {
+        RecId attrCatRecId;
+        // attrCatRecId = linearSearch on attribute catalog for RelName = relNameAttr
+        attrCatRecId = linearSearch(ATTRCAT_RELID, (char*)"RelName", relNameAttr, EQ);
+
+        // if no more attributes to iterate over (attrCatRecId == {-1, -1})
+        //     break;
+        if (attrCatRecId.block == -1 && attrCatRecId.slot == -1) {
+            break;
+                                                                }
+
+        numberOfAttributesDeleted++;
+
+        // create a RecBuffer for attrCatRecId.block
+        // get the header of the block
+        // get the record corresponding to attrCatRecId.slot
+        RecBuffer recBuffer(attrCatRecId.block);
+        struct HeadInfo header;
+        recBuffer.getHeader(&header);
+        union Attribute attrCatRecord[ATTRCAT_NO_ATTRS];
+        recBuffer.getRecord(attrCatRecord, attrCatRecId.slot);
+
+        // declare variable rootBlock which will be used to store the root
+        // block field from the attribute catalog record.
+        int rootBlock = attrCatRecord[ATTRCAT_ROOT_BLOCK_INDEX].nVal;
+        // (This will be used later to delete any indexes if it exists)
+
+        // Update the Slotmap for the block by setting the slot as SLOT_UNOCCUPIED
+        // Hint: use RecBuffer.getSlotMap and RecBuffer.setSlotMap
+        unsigned char slotMap[header.numSlots];
+        recBuffer.getSlotMap(slotMap);
+        slotMap[attrCatRecId.slot] = SLOT_UNOCCUPIED;
+        recBuffer.setSlotMap(slotMap);
+        /* Decrement the numEntries in the header of the block corresponding to
+           the attribute catalog entry and then set back the header
+           using RecBuffer.setHeader */
+        header.numEntries -= 1;
+        recBuffer.setHeader(&header);
+
+        /* If number of entries become 0, releaseBlock is called after fixing
+           the linked list.
+        */
+
+        if (header.numEntries == 0) {
+            /* Standard Linked List Delete for a Block
+               Get the header of the left block and set it's rblock to this
+               block's rblock
+            */
+            if (header.lblock!=-1) {
+                /* Get the header of the left block and set it's rblock to
+                   this block's rblock */ 
+                RecBuffer leftBuffer(header.lblock);
+                struct HeadInfo leftHeader;
+                leftBuffer.getHeader(&leftHeader);
+                leftHeader.rblock = header.rblock;
+                leftBuffer.setHeader(&leftHeader);
+                                    }
+            else {
+                // (the block being released is the "First Block" of the attribute catalog.)
+                /* update the Attribute Catalog's relation catalog entry's FirstBlock field 
+                   with the block number of the next block. */
+                attrCatRelEntry.firstBlk = header.rblock;
+                RelCacheTable::setRelCatEntry(ATTRCAT_RELID, &attrCatRelEntry);
+
+                }
+
+            // create a RecBuffer for rblock and call appropriate methods
+
+            if (header.rblock != -1) {
+                /* Get the header of the right block and set it's lblock to
+                   this block's lblock */
+                RecBuffer rightBuffer(header.rblock);
+                struct HeadInfo rightHeader;
+                rightBuffer.getHeader(&rightHeader);
+                rightHeader.lblock = header.lblock;
+                rightBuffer.setHeader(&rightHeader);
+
+            } else {
+                // (the block being released is the "Last Block" of the attribute catalog.)
+                /* update the Attribute Catalog's relation catalog entry's LastBlock field 
+                   with the block number of the previous block. */
+                attrCatRelEntry.lastBlk = header.lblock;
+                RelCacheTable::setRelCatEntry(ATTRCAT_RELID, &attrCatRelEntry);
+            }
+
+            // (Since the attribute catalog will never be empty(why?), we do not
+            //  need to handle the case of the linked list becoming empty - i.e
+            //  every block of the attribute catalog gets released.)
+
+            // call releaseBlock()
+            recBuffer.releaseBlock();
+        }
+
+        // (the following part is only relevant once indexing has been implemented)
+        // if index exists for the attribute (rootBlock != -1), call bplus destroy
+        //if (rootBlock != -1) {
+            // delete the bplus tree rooted at rootBlock using BPlusTree::bPlusDestroy()
+        //}
+    }
+
+    /*** Delete the entry corresponding to the relation from relation catalog ***/
+    // Fetch the header of Relcat block
+    struct HeadInfo relCatHeader;
+    relCatRecBuffer.getHeader(&relCatHeader);
+
+    /* Decrement the numEntries in the header of the block corresponding to the
+       relation catalog entry and set it back */
+    relCatHeader.numEntries -= 1;
+    relCatRecBuffer.setHeader(&relCatHeader);
+
+    /* Get the slotmap in relation catalog, update it by marking the slot as
+       free(SLOT_UNOCCUPIED) and set it back. */
+    unsigned char relCatSlotMap[relCatHeader.numSlots];
+    relCatRecBuffer.getSlotMap(relCatSlotMap);
+    relCatSlotMap[relSearchResult.slot] = SLOT_UNOCCUPIED;
+    relCatRecBuffer.setSlotMap(relCatSlotMap);
+
+    /*** Updating the Relation Cache Table ***/
+    /** Update relation catalog record entry (number of records in relation
+        catalog is decreased by 1) **/
+    // Get the entry corresponding to relation catalog from the relation
+    // cache and update the number of records and set it back
+    // (using RelCacheTable::setRelCatEntry() function)
+    RelCatEntry relCatEntry;
+    RelCacheTable::getRelCatEntry(RELCAT_RELID, &relCatEntry);
+    relCatEntry.numRecs -= 1;
+    RelCacheTable::setRelCatEntry(RELCAT_RELID, &relCatEntry);
+
+    /** Update attribute catalog entry (number of records in attribute catalog
+        is decreased by numberOfAttributesDeleted) **/
+    // i.e., #Records = #Records - numberOfAttributesDeleted
+    RelCacheTable::getRelCatEntry(ATTRCAT_RELID, &attrCatRelEntry); 
+
+    // Get the entry corresponding to attribute catalog from the relation
+    // cache and update the number of records and set it back
+    // (using RelCacheTable::setRelCatEntry() function)
+    attrCatRelEntry.numRecs -= numberOfAttributesDeleted;
+    RelCacheTable::setRelCatEntry(ATTRCAT_RELID, &attrCatRelEntry);
+
+    return SUCCESS;
+}

@@ -75,4 +75,3 @@ int AttrCacheTable::getAttrCatEntry(int relId, char attrName[ATTR_SIZE], AttrCat
   // no attribute with name attrName for the relation
   return E_ATTRNOTEXIST;
 }
-
