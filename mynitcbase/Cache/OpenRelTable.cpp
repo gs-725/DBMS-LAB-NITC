@@ -146,12 +146,75 @@ OpenRelTable::~OpenRelTable() {
     }
   }
 
-  // free the memory allocated for rel-id 0 and 1 in the caches
-  free(RelCacheTable::relCache[RELCAT_RELID]);
-  RelCacheTable::relCache[RELCAT_RELID] = nullptr;
-  free(RelCacheTable::relCache[ATTRCAT_RELID]);
-  RelCacheTable::relCache[ATTRCAT_RELID] = nullptr;
+ /**** Closing the catalog relations in the relation cache ****/
+
+    //releasing the relation cache entry of the attribute catalog
+
+    if (RelCacheTable::relCache[ATTRCAT_RELID]->dirty/* RelCatEntry of the ATTRCAT_RELID-th RelCacheEntry has been modified */) {
+
+        /* Get the Relation Catalog entry from RelCacheTable::relCache
+        Then convert it to a record using RelCacheTable::relCatEntryToRecord(). */
+        RecId recId = RelCacheTable::relCache[ATTRCAT_RELID]->recId;
+        RelCatEntry attrRelCatEntry = RelCacheTable::relCache[ATTRCAT_RELID]->relCatEntry;
+        union Attribute record[RELCAT_NO_ATTRS];
+        RelCacheTable::relCatEntryToRecord(&attrRelCatEntry, record);
+
+
+        // declaring an object of RecBuffer class to write back to the buffer
+        RecBuffer relCatBlock(recId.block);
+
+        // Write back to the buffer using relCatBlock.setRecord() with recId.slot
+        relCatBlock.setRecord(record, recId.slot);
+    }
+    // free the memory dynamically allocated to this RelCacheEntry
+    free(RelCacheTable::relCache[ATTRCAT_RELID]);
+    RelCacheTable::relCache[ATTRCAT_RELID] = nullptr;
+
+
+    //releasing the relation cache entry of the relation catalog
+
+    if(RelCacheTable::relCache[RELCAT_RELID]->dirty/* RelCatEntry of the RELCAT_RELID-th RelCacheEntry has been modified */) {
+
+        /* Get the Relation Catalog entry from RelCacheTable::relCache
+        Then convert it to a record using RelCacheTable::relCatEntryToRecord(). */
+        RecId recId = RelCacheTable::relCache[RELCAT_RELID]->recId;
+        RelCatEntry relCatEntry = RelCacheTable::relCache[RELCAT_RELID]->relCatEntry;
+        union Attribute record[RELCAT_NO_ATTRS];
+        RelCacheTable::relCatEntryToRecord(&relCatEntry, record);
+
+
+        // declaring an object of RecBuffer class to write back to the buffer
+        RecBuffer relCatBlock(recId.block);
+
+        // Write back to the buffer using relCatBlock.setRecord() with recId.slot
+        relCatBlock.setRecord(record, recId.slot);
+    }
+    // free the memory dynamically allocated for this RelCacheEntry
+    free(RelCacheTable::relCache[RELCAT_RELID]);
+    RelCacheTable::relCache[RELCAT_RELID] = nullptr;
+
+
+    // free the memory allocated for the attribute cache entries of the
+    // relation catalog and the attribute catalog
+    AttrCacheEntry* curr;
+    // free attribute cache entries of relation catalog
+    curr = AttrCacheTable::attrCache[RELCAT_RELID];
+    while (curr != nullptr) { 
+        AttrCacheEntry* temp = curr;
+        curr = curr->next;
+        free(temp);
+                            }
+    AttrCacheTable::attrCache[RELCAT_RELID] = nullptr;
+    // free attribute cache entries of attribute catalog
+    curr = AttrCacheTable::attrCache[ATTRCAT_RELID];
+    while (curr != nullptr) {
+        AttrCacheEntry* temp = curr;
+        curr = curr->next;
+        free(temp);
+                            }
+    AttrCacheTable::attrCache[ATTRCAT_RELID] = nullptr;
 }
+
 
 /* This function will open a relation having name `relName`.
 Since we are currently only working with the relation and attribute catalog, we
