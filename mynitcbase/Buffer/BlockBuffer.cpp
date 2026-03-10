@@ -4,6 +4,7 @@
 #include <cstring>
 // the declarations for these functions can be found in "BlockBuffer.h"
 //constructor1
+int comparisonCount = 0; //stage10 ex2
 BlockBuffer::BlockBuffer(char blockType){
     // allocate a block on the disk and a buffer in memory to hold the new block of
     // given type using getFreeBlock function and get the return error codes if any.
@@ -195,7 +196,7 @@ int RecBuffer::getSlotMap(unsigned char *slotMap) {
   return SUCCESS;
 }
 int compareAttrs(union Attribute attr1, union Attribute attr2, int attrType) {
-
+comparisonCount++; //stage10 ex2
     double diff;
     // if attrType == STRING
     //     diff = strcmp(attr1.sval, attr2.sval)
