@@ -1,9 +1,9 @@
 #include "Algebra.h"
-
+#include<bits/stdc++.h>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
-
+extern int comparisonCount; //stage10 ex2
 
 /* used to select all the records that satisfy a condition.
 the arguments of the function are
@@ -125,6 +125,7 @@ int Algebra::select(char srcRel[ATTR_SIZE], char targetRel[ATTR_SIZE], char attr
     /* Before calling the search function, reset the search to start from the
        first using RelCacheTable::resetSearchIndex() */
     RelCacheTable::resetSearchIndex(srcRelId);
+    AttrCacheTable::resetSearchIndex(srcRelId, attr);
 
     Attribute record[src_nAttrs];
 
@@ -143,6 +144,7 @@ int Algebra::select(char srcRel[ATTR_SIZE], char targetRel[ATTR_SIZE], char attr
     // read every record that satisfies the condition by repeatedly calling
     // BlockAccess::search() until there are no more records to be read
 
+    comparisonCount = 0;  // Reset counter before starting the select operation stage10 ex2
     while (BlockAccess::search(srcRelId,record,attr,attrVal,op) == SUCCESS) {
 
         // ret = BlockAccess::insert(targetRelId, record);
@@ -162,7 +164,7 @@ int Algebra::select(char srcRel[ATTR_SIZE], char targetRel[ATTR_SIZE], char attr
 
     // Close the targetRel by calling closeRel() method of schema layer
     OpenRelTable::closeRel(targetRelId);
-
+std::cout << "Number of comparisons: " << comparisonCount << std::endl; //stage10 ex2
     // return SUCCESS.
     return SUCCESS;
 }
