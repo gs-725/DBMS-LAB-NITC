@@ -96,7 +96,7 @@ RecId BPlusTree::bPlusSearch(int relId, char attrName[ATTR_SIZE], Attribute attr
 
             // load entry in the first slot of the block into intEntry
             // using IndInternal::getEntry().
-
+            internalBlk.getEntry(&intEntry,0);
             block = intEntry.lChild;
 
         } else {
