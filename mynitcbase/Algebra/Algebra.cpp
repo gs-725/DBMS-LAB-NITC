@@ -125,6 +125,7 @@ int Algebra::select(char srcRel[ATTR_SIZE], char targetRel[ATTR_SIZE], char attr
     /* Before calling the search function, reset the search to start from the
        first using RelCacheTable::resetSearchIndex() */
     RelCacheTable::resetSearchIndex(srcRelId);
+    AttrCacheTable::resetSearchIndex(srcRelId, attr);
 
     Attribute record[src_nAttrs];
 
