@@ -5,6 +5,7 @@
 #include<bits/stdc++.h>
 #include <iostream>
 
+
 OpenRelTableMetaInfo OpenRelTable::tableMetaInfo[MAX_OPEN];
 
 OpenRelTable::OpenRelTable() {
@@ -382,6 +383,7 @@ int OpenRelTable::openRel( char relName[ATTR_SIZE]) {
 
 
 int OpenRelTable::closeRel(int relId) {
+
   if (relId == RELCAT_RELID || relId == ATTRCAT_RELID /* relation is relation catalog or attribute catalog */) {
     return E_NOTPERMITTED;
   }
@@ -424,27 +426,44 @@ int OpenRelTable::closeRel(int relId) {
   // update `metainfo` to set `relId` as a free slot
   // free the memory allocated in the relation and attribute caches which was
   // allocated in the OpenRelTable::openRel() function
-  free(RelCacheTable::relCache[relId]);
+  
 
   /****** Releasing the Attribute Cache entry of the relation ******/
-  // free the memory allocated in the attribute caches which was
-  // allocated in the OpenRelTable::openRel() function
-  AttrCacheEntry* current = AttrCacheTable::attrCache[relId];
-  while (current != nullptr) {
-    AttrCacheEntry* temp = current;
-    current = current->next;
-    free(temp);
-                            }
-  // (because we are not modifying the attribute cache at this stage,
-  // write-back is not required. We will do it in subsequent
-  // stages when it becomes needed)                       
+
+    // for all the entries in the linked list of the relIdth Attribute Cache entry.
+      AttrCacheEntry* curr = AttrCacheTable::attrCache[relId];
+    while (curr != nullptr)
+    {
+        if(curr->dirty/* AttrCatEntry of the current Attribute Cache entry has been modified */)
+        {
+            /* Get the Attribute Catalog entry from attrCache
+             Then convert it to a record using AttrCacheTable::attrCatEntryToRecord().
+             Write back that entry by instantiating RecBuffer class. Use recId
+             member field and recBuffer.setRecord() */
+            struct AttrCatEntry attrCatEntry = curr->attrCatEntry;
+            union Attribute record[ATTRCAT_NO_ATTRS];
+            AttrCacheTable::attrCatEntryToRecord(&attrCatEntry, record);
+            RecBuffer attrCatBlock(curr->recId.block);
+            attrCatBlock.setRecord(record, curr->recId.slot);
+        }
+
+        // free the memory dynamically alloted to this entry in Attribute
+        // Cache linked list and assign nullptr to that entry
+        AttrCacheEntry* temp = curr;
+        curr = curr->next;
+        free(temp);
+    }                
 
   // update `tableMetaInfo` to set `relId` as a free slot
   // update `relCache` and `attrCache` to set the entry at `relId` to nullptr
+  free(RelCacheTable::relCache[relId]);
   tableMetaInfo[relId].free = true;
   strcpy(tableMetaInfo[relId].relName, "");
   RelCacheTable::relCache[relId] = nullptr;
   AttrCacheTable::attrCache[relId] = nullptr;
 
+  
   return SUCCESS;
                                       }
+
+                                      

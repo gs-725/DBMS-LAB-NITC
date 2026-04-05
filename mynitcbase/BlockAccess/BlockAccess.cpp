@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <iostream>
+using namespace std;
 RecId BlockAccess::linearSearch(int relId, char attrName[ATTR_SIZE], union Attribute attrVal, int op) {
     // get the previous search index of the relation relId from the relation cache
     // (use RelCacheTable::getSearchIndex() function)
@@ -311,11 +312,17 @@ int BlockAccess::insert(int relId, Attribute *record) {
 
         // get header of block(blockNum) using RecBuffer::getHeader() function
         struct HeadInfo header;
-        recBuffer.getHeader(&header);
+        int headerRet = recBuffer.getHeader(&header);
+        if (headerRet != SUCCESS) {
+            return headerRet;
+        }
 
         // get slot map of block(blockNum) using RecBuffer::getSlotMap() function
         unsigned char slotMap[header.numSlots];
-        recBuffer.getSlotMap(slotMap);
+        int slotMapRet = recBuffer.getSlotMap(slotMap);
+        if (slotMapRet != SUCCESS) {
+            return slotMapRet;
+        }
 
         // search for free slot in the block 'blockNum' and store it's rec-id in rec_id
         // (Free slot can be found by iterating over the slot map of the block)
@@ -413,8 +420,14 @@ int BlockAccess::insert(int relId, Attribute *record) {
             newSlotMap[i] = SLOT_UNOCCUPIED;
                                         }
         
-        newRecBuffer.setHeader(&newBlockHeader);
-        newRecBuffer.setSlotMap(newSlotMap);
+        int setHeaderRet = newRecBuffer.setHeader(&newBlockHeader);
+        if (setHeaderRet != SUCCESS) {
+            return setHeaderRet;
+        }
+        int setSlotMapRet = newRecBuffer.setSlotMap(newSlotMap);
+        if (setSlotMapRet != SUCCESS) {
+            return setSlotMapRet;
+        }
 
         // if prevBlockNum != -1
         if (prevBlockNum != -1)
@@ -426,9 +439,15 @@ int BlockAccess::insert(int relId, Attribute *record) {
             // number i.e. rec_id.block
             // (use BlockBuffer::setHeader() function)
             struct HeadInfo prevHeader;
-            prevRecBuffer.getHeader(&prevHeader);
+            int prevHeaderRet = prevRecBuffer.getHeader(&prevHeader);
+            if (prevHeaderRet != SUCCESS) {
+                return prevHeaderRet;
+            }
             prevHeader.rblock = rec_id.block;
-            prevRecBuffer.setHeader(&prevHeader);
+            int prevSetHeaderRet = prevRecBuffer.setHeader(&prevHeader);
+            if (prevSetHeaderRet != SUCCESS) {
+                return prevSetHeaderRet;
+            }
         }
         // else
         else
@@ -448,31 +467,81 @@ int BlockAccess::insert(int relId, Attribute *record) {
     // create a RecBuffer object for rec_id.block
     RecBuffer recBuffer(rec_id.block);
     // insert the record into rec_id'th slot using RecBuffer.setRecord())
-    recBuffer.setRecord(record, rec_id.slot);
+    int setRecordRet = recBuffer.setRecord(record, rec_id.slot);
+    if (setRecordRet != SUCCESS) {
+        return setRecordRet;
+    }
 
     /* update the slot map of the block by marking entry of the slot to
        which record was inserted as occupied) */
     unsigned char slotMap[numOfSlots];
     // (ie store SLOT_OCCUPIED in free_slot'th entry of slot map)
     // (use RecBuffer::getSlotMap() and RecBuffer::setSlotMap() functions)
-    recBuffer.getSlotMap(slotMap);
+    int getSlotMapRet = recBuffer.getSlotMap(slotMap);
+    if (getSlotMapRet != SUCCESS) {
+        return getSlotMapRet;
+    }
     slotMap[rec_id .slot] = SLOT_OCCUPIED;
-    recBuffer.setSlotMap(slotMap);
+    int setSlotMapRet2 = recBuffer.setSlotMap(slotMap);
+    if (setSlotMapRet2 != SUCCESS) {
+        return setSlotMapRet2;
+    }
 
     // increment the numEntries field in the header of the block to
     // which record was inserted
     // (use BlockBuffer::getHeader() and BlockBuffer::setHeader() functions)
     struct HeadInfo header;
-    recBuffer.getHeader(&header);
+    int getHeaderRet2 = recBuffer.getHeader(&header);
+    if (getHeaderRet2 != SUCCESS) {
+        return getHeaderRet2;
+    }
     header.numEntries += 1;
-    recBuffer.setHeader(&header);
+    int setHeaderRet2 = recBuffer.setHeader(&header);
+    if (setHeaderRet2 != SUCCESS) {
+        return setHeaderRet2;
+    }
 
     // Increment the number of records field in the relation cache entry for
     // the relation. (use RelCacheTable::setRelCatEntry function)
     relCatEntry.numRecs += 1;
     RelCacheTable::setRelCatEntry(relId, &relCatEntry);
 
-    return SUCCESS;
+   /* B+ Tree Insertions */
+    // (the following section is only relevant once indexing has been implemented)
+
+    int flag = SUCCESS;
+    // Iterate over all the attributes of the relation
+    // (let attrOffset be iterator ranging from 0 to numOfAttributes-1)
+    for (int attrOffset = 0; attrOffset < numOfAttributes; attrOffset++)
+    {
+        // get the attribute catalog entry for the attribute from the attribute cache
+        // (use AttrCacheTable::getAttrCatEntry() with args relId and attrOffset)
+        AttrCatEntry attrCatEntry;
+        int attrCatRet = AttrCacheTable::getAttrCatEntry(relId, attrOffset, &attrCatEntry);
+        if (attrCatRet != SUCCESS) {
+            return attrCatRet;
+        }
+
+        // get the root block field from the attribute catalog entry
+        int rootBlock = attrCatEntry.rootBlock;
+
+        // if index exists for the attribute(i.e. rootBlock != -1)
+            if (rootBlock != -1)
+        {
+            /* insert the new record into the attribute's bplus tree using
+             BPlusTree::bPlusInsert()*/
+            int retVal = BPlusTree::bPlusInsert(relId, attrCatEntry.attrName,
+                                                record[attrOffset], rec_id);
+
+            if (retVal == E_DISKFULL) {
+                //(index for this attribute has been destroyed)
+                // flag = E_INDEX_BLOCKS_RELEASED
+                flag = E_INDEX_BLOCKS_RELEASED;
+            }
+        }
+    }
+
+    return flag;
 }
 
 /*
@@ -707,6 +776,10 @@ int BlockAccess::deleteRelation(char relName[ATTR_SIZE]) {
         //if (rootBlock != -1) {
             // delete the bplus tree rooted at rootBlock using BPlusTree::bPlusDestroy()
         //}
+        if (rootBlock != -1) {
+            // delete the bplus tree rooted at rootBlock using BPlusTree::bPlusDestroy()
+            BPlusTree::bPlusDestroy(rootBlock);
+        }
     }
 
     /*** Delete the entry corresponding to the relation from relation catalog ***/
