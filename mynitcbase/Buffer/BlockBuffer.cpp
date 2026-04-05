@@ -2,6 +2,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
+using namespace std;
 // the declarations for these functions can be found in "BlockBuffer.h"
 //constructor1
 int comparisonCount = 0; //stage10 ex2
@@ -77,14 +79,14 @@ int BlockBuffer::getHeader(struct HeadInfo *head) {
 
   // populate the numEntries, numAttrs and numSlots fields in *head
   memcpy(&head->numSlots, bufferPtr + 24, 4);
-  memcpy(&head->numEntries,bufferPtr +16 /* fill this */, 4);
-  memcpy(&head->numAttrs, bufferPtr +20 /* fill this */, 4);
-  memcpy(&head->rblock,bufferPtr+12 /* fill this */, 4);
-  memcpy(&head->lblock,bufferPtr+8 /* fill this */, 4);
+  memcpy(&head->numEntries,bufferPtr +16, 4);
+  memcpy(&head->numAttrs, bufferPtr +20, 4);
+  memcpy(&head->rblock,bufferPtr+12, 4);
+  memcpy(&head->lblock,bufferPtr+8, 4);
+  memcpy(&head->pblock,bufferPtr+4,4);
 
   return SUCCESS;
 }
-
 // load the record at slotNum into the argument pointer
 int RecBuffer::getRecord(union Attribute *rec, int slotNum) {
   struct HeadInfo head;
@@ -532,10 +534,92 @@ int IndLeaf::getEntry(void *ptr, int indexNum) {
     return SUCCESS;
 }
 
-int IndInternal::setEntry(void *ptr, int indexNum) {
-  return 0;
+int IndLeaf::setEntry(void *ptr, int indexNum) {
+
+    // if the indexNum is not in the valid range of [0, MAX_KEYS_LEAF-1]
+    //     return E_OUTOFBOUND.
+    if (indexNum < 0 || indexNum >= MAX_KEYS_LEAF) {
+        return E_OUTOFBOUND;
+                                            }
+
+    unsigned char *bufferPtr;
+    /* get the starting address of the buffer containing the block
+       using loadBlockAndGetBufferPtr(&bufferPtr). */
+    int ret = loadBlockAndGetBufferPtr(&bufferPtr);
+
+    // if loadBlockAndGetBufferPtr(&bufferPtr) != SUCCESS
+    //     return the value returned by the call.
+    if (ret != SUCCESS) {
+        return ret;
+                        }
+
+    // copy the Index at ptr to indexNum'th entry in the buffer using memcpy
+    
+    /* the indexNum'th entry will begin at an offset of
+       HEADER_SIZE + (indexNum * LEAF_ENTRY_SIZE)  from bufferPtr */
+    unsigned char *entryPtr = bufferPtr + HEADER_SIZE + (indexNum * LEAF_ENTRY_SIZE);
+    memcpy(entryPtr, (struct Index *)ptr, LEAF_ENTRY_SIZE);
+
+
+    // update dirty bit using setDirtyBit()
+    // if setDirtyBit failed, return the value returned by the call
+    int dirtyRet = StaticBuffer::setDirtyBit(this->blockNum);
+    if (dirtyRet != SUCCESS) {
+        return dirtyRet;
+                            }
+
+    //return SUCCESS
+    return SUCCESS;
 }
 
-int IndLeaf::setEntry(void *ptr, int indexNum) {
-  return 0;
+int IndInternal::setEntry(void *ptr, int indexNum) {
+    // if the indexNum is not in the valid range of [0, MAX_KEYS_INTERNAL-1]
+    //     return E_OUTOFBOUND.
+    if (indexNum < 0 || indexNum >= MAX_KEYS_INTERNAL) {
+        return E_OUTOFBOUND;
+                                            }
+
+    unsigned char *bufferPtr;
+    /* get the starting address of the buffer containing the block
+       using loadBlockAndGetBufferPtr(&bufferPtr). */
+    int ret = loadBlockAndGetBufferPtr(&bufferPtr);
+
+    // if loadBlockAndGetBufferPtr(&bufferPtr) != SUCCESS
+    //     return the value returned by the call.
+    if (ret != SUCCESS) {
+        return ret;
+                        }
+
+    // typecast the void pointer to an internal entry pointer
+    struct InternalEntry *internalEntry = (struct InternalEntry *)ptr;
+
+    /*
+    - copy the entries from *internalEntry to the indexNum`th entry
+    - make sure that each field is copied individually as in the following code
+    - the lChild and rChild fields of InternalEntry are of type int32_t
+    - int32_t is a type of int that is guaranteed to be 4 bytes across every
+      C++ implementation. sizeof(int32_t) = 4
+    */
+
+
+    /* the indexNum'th entry will begin at an offset of
+       HEADER_SIZE + (indexNum * (sizeof(int) + ATTR_SIZE) )         [why?]
+       from bufferPtr */
+
+    unsigned char *entryPtr = bufferPtr + HEADER_SIZE + (indexNum * 20);
+
+    memcpy(entryPtr, &(internalEntry->lChild), 4);
+    memcpy(entryPtr + 4, &(internalEntry->attrVal), ATTR_SIZE);
+    memcpy(entryPtr + 20, &(internalEntry->rChild), 4);
+
+
+    // update dirty bit using setDirtyBit()
+    // if setDirtyBit failed, return the value returned by the call
+    int dirtyRet = StaticBuffer::setDirtyBit(this->blockNum);
+    if (dirtyRet != SUCCESS) {
+        return dirtyRet;
+                            }
+
+    // return SUCCESS
+    return SUCCESS;
 }
