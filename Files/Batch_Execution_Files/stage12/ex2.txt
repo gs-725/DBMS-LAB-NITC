@@ -1,0 +1,2 @@
+CREATE TABLE EventRating(id NUM, title STR, rating NUM);
+open table EventRating;
