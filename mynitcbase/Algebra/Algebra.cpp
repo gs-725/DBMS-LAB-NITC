@@ -461,3 +461,199 @@ int Algebra::project(char srcRel[ATTR_SIZE], char targetRel[ATTR_SIZE], int tar_
     // return SUCCESS.
     return SUCCESS;
 }
+
+int Algebra::join(char srcRelation1[ATTR_SIZE], char srcRelation2[ATTR_SIZE], char targetRelation[ATTR_SIZE], char attribute1[ATTR_SIZE], char attribute2[ATTR_SIZE]) {
+
+    // get the srcRelation1's rel-id using OpenRelTable::getRelId() method
+    int srcRelId1 = OpenRelTable::getRelId(srcRelation1);
+    int srcRelId2 = OpenRelTable::getRelId(srcRelation2);
+
+    // if either of the two source relations is not open
+    //     return E_RELNOTOPEN
+    if (srcRelId1 == E_RELNOTOPEN || srcRelId2 == E_RELNOTOPEN) {
+        return E_RELNOTOPEN;
+    }
+
+    AttrCatEntry attrCatEntry1, attrCatEntry2;
+    // get the attribute catalog entries for the following from the attribute cache
+    // (using AttrCacheTable::getAttrCatEntry())
+    // - attrCatEntry1 = attribute1 of srcRelation1
+    // - attrCatEntry2 = attribute2 of srcRelation2
+    int attrCatRet1 = AttrCacheTable::getAttrCatEntry(srcRelId1, attribute1, &attrCatEntry1);
+    int attrCatRet2 = AttrCacheTable::getAttrCatEntry(srcRelId2, attribute2, &attrCatEntry2);
+
+    // if attribute1 is not present in srcRelation1 or attribute2 is not
+    // present in srcRelation2 (getAttrCatEntry() returned E_ATTRNOTEXIST)
+    //     return E_ATTRNOTEXIST.
+    if (attrCatRet1 != SUCCESS || attrCatRet2 != SUCCESS) {
+        return E_ATTRNOTEXIST;
+    }
+
+    // if attribute1 and attribute2 are of different types return E_ATTRTYPEMISMATCH
+    if (attrCatEntry1.attrType != attrCatEntry2.attrType) {
+        return E_ATTRTYPEMISMATCH;
+    }
+
+    // iterate through all the attributes in both the source relations and check if
+    // there are any other pair of attributes other than join attributes
+    // (i.e. attribute1 and attribute2) with duplicate names in srcRelation1 and
+    // srcRelation2 (use AttrCacheTable::getAttrCatEntry())
+    // If yes, return E_DUPLICATEATTR
+    int numAttrs1 = 0, numAttrs2 = 0;
+    RelCatEntry relCatEntry1, relCatEntry2;
+    RelCacheTable::getRelCatEntry(srcRelId1, &relCatEntry1);
+    RelCacheTable::getRelCatEntry(srcRelId2, &relCatEntry2);
+    numAttrs1 = relCatEntry1.numAttrs;
+    numAttrs2 = relCatEntry2.numAttrs;
+    //o(n) time and o(n) space 
+    // Use an unordered set to store attribute names from srcRelation1 (except attribute1)
+    std::unordered_set<std::string> rel1AttrNames;
+    
+    for (int i = 0; i < numAttrs1; ++i)
+    {
+        AttrCatEntry attrCatEntry;
+        AttrCacheTable::getAttrCatEntry(srcRelId1, i, &attrCatEntry);
+        if (strcmp(attrCatEntry.attrName, attribute1) != 0) {
+            rel1AttrNames.insert(attrCatEntry.attrName);
+        }
+    }
+    
+    // Check if any attribute from srcRelation2 is in the set
+    for (int i = 0; i < numAttrs2; ++i)
+    {
+        AttrCatEntry attrCatEntry;
+        AttrCacheTable::getAttrCatEntry(srcRelId2, i, &attrCatEntry);
+        if (rel1AttrNames.find(attrCatEntry.attrName) != rel1AttrNames.end()) {
+            return E_DUPLICATEATTR;
+        }
+    }
+
+    // get the relation catalog entries for the relations from the relation cache
+    // (use RelCacheTable::getRelCatEntry() function)
+
+    int numOfAttributes1 = numAttrs1/* number of attributes in srcRelation1 */;
+    int numOfAttributes2 = numAttrs2/* number of attributes in srcRelation2 */;
+
+    // if rel2 does not have an index on attr2
+    //     create it using BPlusTree:bPlusCreate()
+    //     if call fails, return the appropriate error code
+    //     (if your implementation is correct, the only error code that will
+    //      be returned here is E_DISKFULL)
+    int bPlusCreateRet = BPlusTree::bPlusCreate(srcRelId2, attribute2);
+    if (bPlusCreateRet != SUCCESS) {
+        return bPlusCreateRet; // Return the error code (likely E_DISKFULL)
+    }
+
+    int numOfAttributesInTarget = numOfAttributes1 + numOfAttributes2 - 1;
+    // Note: The target relation has number of attributes one less than
+    // nAttrs1+nAttrs2 (Why?)
+
+    // declare the following arrays to store the details of the target relation
+    char targetRelAttrNames[numOfAttributesInTarget][ATTR_SIZE];
+    int targetRelAttrTypes[numOfAttributesInTarget];
+
+    // iterate through all the attributes in both the source relations and
+    // update targetRelAttrNames[],targetRelAttrTypes[] arrays excluding attribute2
+    // in srcRelation2 (use AttrCacheTable::getAttrCatEntry())
+    int idx = 0;
+    for (int i = 0; i < numAttrs1; ++i)
+    {
+        AttrCatEntry attrCatEntry;
+        AttrCacheTable::getAttrCatEntry(srcRelId1, i, &attrCatEntry);
+        std::strncpy(targetRelAttrNames[idx], attrCatEntry.attrName, ATTR_SIZE);
+        targetRelAttrTypes[idx] = attrCatEntry.attrType;
+        idx++;
+    }
+    for (int i = 0; i < numAttrs2; ++i)
+    {
+        AttrCatEntry attrCatEntry;
+        AttrCacheTable::getAttrCatEntry(srcRelId2, i, &attrCatEntry);
+        if (strcmp(attrCatEntry.attrName, attribute2) != 0) {
+            std::strncpy(targetRelAttrNames[idx], attrCatEntry.attrName, ATTR_SIZE);
+            targetRelAttrTypes[idx] = attrCatEntry.attrType;
+            idx++;
+        }
+    }
+
+    // create the target relation using the Schema::createRel() function
+        int createRelRet = Schema::createRel(targetRelation, numOfAttributesInTarget, targetRelAttrNames, targetRelAttrTypes);
+
+    // if createRel() returns an error, return that error
+    if (createRelRet != SUCCESS) {
+        return createRelRet;
+    }
+
+    // Open the targetRelation using OpenRelTable::openRel()
+    int targetRelId = OpenRelTable::openRel(targetRelation);
+
+    // if openRel() fails (No free entries left in the Open Relation Table)
+    if(targetRelId == E_RELNOTOPEN)
+    {
+        // delete target relation by calling Schema::deleteRel()
+        // return the error code
+        Schema::deleteRel(targetRelation);
+        return E_RELNOTOPEN;
+    }
+
+    Attribute record1[numOfAttributes1];
+    Attribute record2[numOfAttributes2];
+    Attribute targetRecord[numOfAttributesInTarget];
+
+    // Reset search index for srcRelId1 before starting the join
+    RelCacheTable::resetSearchIndex(srcRelId1);
+    AttrCacheTable::resetSearchIndex(srcRelId1, attribute1);
+
+    // this loop is to get every record of the srcRelation1 one by one
+    while (BlockAccess::project(srcRelId1, record1) == SUCCESS) {
+
+        // reset the search index of `srcRelation2` in the relation cache
+        // using RelCacheTable::resetSearchIndex()
+        RelCacheTable::resetSearchIndex(srcRelId2);
+
+        // reset the search index of `attribute2` in the attribute cache
+        // using AttrCacheTable::resetSearchIndex()
+        AttrCacheTable::resetSearchIndex(srcRelId2, attribute2);
+
+        // this loop is to get every record of the srcRelation2 which satisfies
+        //the following condition:
+        // record1.attribute1 = record2.attribute2 (i.e. Equi-Join condition)
+        while (BlockAccess::search(
+            srcRelId2, record2, attribute2, record1[attrCatEntry1.offset], EQ
+        ) == SUCCESS ) {
+
+            // copy srcRelation1's and srcRelation2's attribute values(except
+            // for attribute2 in rel2) from record1 and record2 to targetRecord
+            int idx = 0;
+            for (int i = 0; i < numOfAttributes1; ++i)
+            {
+                targetRecord[idx] = record1[i];
+                idx++;
+            }
+            for (int i = 0; i < numOfAttributes2; ++i)
+            {
+                AttrCatEntry attrCatEntry2;
+                AttrCacheTable::getAttrCatEntry(srcRelId2, i, &attrCatEntry2);
+                if (strcmp(attrCatEntry2.attrName, attribute2) != 0) {
+                    targetRecord[idx] = record2[i];
+                    idx++;
+                }
+            }
+
+            // insert the current record into the target relation by calling
+            // BlockAccess::insert()
+            int insertRet = BlockAccess::insert(targetRelId, targetRecord);
+
+            if(insertRet != SUCCESS) {
+                // close the target relation by calling OpenRelTable::closeRel()
+                // delete targetRelation (by calling Schema::deleteRel())
+                OpenRelTable::closeRel(targetRelId);
+                Schema::deleteRel(targetRelation);
+                return E_DISKFULL;
+            }
+        }
+    }
+
+    // close the target relation by calling OpenRelTable::closeRel()
+    OpenRelTable::closeRel(targetRelId);
+    return SUCCESS;
+}
