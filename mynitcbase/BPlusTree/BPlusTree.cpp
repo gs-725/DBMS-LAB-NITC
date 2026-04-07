@@ -393,7 +393,7 @@ int BPlusTree::bPlusDestroy(int rootBlockNum)
                     return ret;
                 }
             }
-            bPlusDestroy(entry.rChild);
+            
         }
 
         // release the block using BlockBuffer::releaseBlock().
